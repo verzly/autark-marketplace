@@ -6,6 +6,24 @@ Autark clones this repository; a merged PR reaches every user on their next manu
 
 `versions.json` caches the latest upstream versions so Autark can check for updates without querying each provider per app. A daily GitHub Actions workflow refreshes it.
 
+## Release channels
+
+Three branches carry the catalogue at different levels of confidence.
+
+| Branch | Channel | What lands there |
+| --- | --- | --- |
+| `dev` | Development | Every merged pull request. Recipes here may still be tuned or depend on an unreleased Autark build. |
+| `insider` | Preview | `dev` after at least a smoke test. Opt-in for users who accept the preview warning. |
+| `stable` | Stable | What a default Autark installation reads. |
+
+The normal flow is `dev` → `insider` → `stable`. Promote with **Actions → Promote → Run workflow**, picking the source and target channel; the workflow only fast-forwards, so a channel never loses history and a promotion that would skip work fails instead of merging it away. Each promotion is one run and can be repeated safely.
+
+An urgent fix may skip `insider` by choosing `dev` → `stable` and enabling the `hotfix` input. Anything else is rejected.
+
+Promotions never rewrite a branch. If the target has commits the source lacks, promote them forward first.
+
+The daily `versions.json` refresh commits to the default branch; the other channels receive it through a promotion.
+
 Each app declares its source: `upstream` (GitHub `owner/repo`, latest release) by default, or an optional `version_source` such as `github:owner/repo` or `pypi:package`. Unsloth uses `pypi:unsloth` because its app version is the `unsloth` Python package version; the bundled llama.cpp prebuilt tag is not part of that number. Unsloth records it as `release_tag` in `<studio_home>/llama.cpp/UNSLOTH_PREBUILT_INFO.json`, taken from the `unslothai/llama.cpp` releases, and the app version line shows it as `... | llama.cpp b<number>`.
 
 | App | Version | License | Source |

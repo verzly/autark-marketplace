@@ -1,0 +1,74 @@
+name: Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Source channel
+        type: choice
+        options:
+          - dev
+          - insider
+        default: dev
+      to:
+        description: Target channel
+        type: choice
+        options:
+          - insider
+          - stable
+        default: insider
+      hotfix:
+        description: Allow dev to stable directly (urgent fix only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the promotion pair
+        run: |
+          from="${{ inputs.from }}"
+          to="${{ inputs.to }}"
+          hotfix="${{ inputs.hotfix }}"
+          if [ "$from" = "$to" ]; then
+            echo "::error::source and target are the same channel"
+            exit 1
+          fi
+          case "$from -> $to" in
+            "dev -> insider" | "insider -> stable") ;;
+            "dev -> stable")
+              if [ "$hotfix" != "true" ]; then
+                echo "::error::dev -> stable needs the hotfix input; promote through insider otherwise"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::unsupported promotion: $from -> $to"
+              exit 1
+              ;;
+          esac
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fast-forward the target branch
+        run: |
+          from="${{ inputs.from }}"
+          to="${{ inputs.to }}"
+          git fetch origin "+refs/heads/$from:refs/remotes/origin/$from" "+refs/heads/$to:refs/remotes/origin/$to"
+          if git merge-base --is-ancestor "origin/$from" "origin/$to"; then
+            echo "$to already contains $from; nothing to promote"
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor "origin/$to" "origin/$from"; then
+            echo "::error::$to has commits that are not in $from. Promote those forward first; this workflow never rewrites a channel."
+            exit 1
+          fi
+          git push origin "origin/$from:refs/heads/$to"
