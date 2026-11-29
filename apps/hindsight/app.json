@@ -18,7 +18,7 @@
     }
   ],
   "description": "Local memory API with ONNX embeddings, FlashRank and embedded PostgreSQL. Requires a running OpenAI-compatible LLM.",
-  "version": "2026.11.29",
+  "version": "2026.11.30",
   "requirements": {
     "pg0": true
   },
@@ -337,7 +337,376 @@
       "default": "",
       "help": "One HINDSIGHT_API_NAME=value per line for settings that are not in the form. Blank lines and # comments are ignored. Values are applied last, so they override the fields above.",
       "group": "Advanced",
-      "docs": "https://hindsight.vectorize.io/developer/configuration"
+      "docs": "https://hindsight.vectorize.io/developer/configuration",
+      "suggestions": [
+        {
+          "name": "HINDSIGHT_API_LLM_MAX_CONCURRENT",
+          "example": "1",
+          "help": "LLM requests in flight at once.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#llm-provider"
+        },
+        {
+          "name": "HINDSIGHT_API_LLM_TIMEOUT",
+          "example": "600",
+          "help": "Seconds a single LLM request may take.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#llm-provider"
+        },
+        {
+          "name": "HINDSIGHT_API_LLM_MAX_RETRIES",
+          "example": "3",
+          "help": "Retries for a failed LLM request.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#llm-provider"
+        },
+        {
+          "name": "HINDSIGHT_API_LLM_INITIAL_BACKOFF",
+          "example": "5",
+          "help": "First retry delay in seconds.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#llm-provider"
+        },
+        {
+          "name": "HINDSIGHT_API_LLM_MAX_BACKOFF",
+          "example": "60",
+          "help": "Retry delay ceiling in seconds.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#llm-provider"
+        },
+        {
+          "name": "HINDSIGHT_API_RETAIN_LLM_TIMEOUT",
+          "example": "600",
+          "help": "Seconds a single retain LLM request may take.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#retain"
+        },
+        {
+          "name": "HINDSIGHT_API_RETAIN_SUBBATCH_CONCURRENCY",
+          "example": "1",
+          "help": "Sub-batches extracted at once during retain.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#retain"
+        },
+        {
+          "name": "HINDSIGHT_API_RETAIN_LLM_REASONING_EFFORT",
+          "example": "low",
+          "help": "Reasoning effort for retain requests.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_CONSOLIDATION_LLM_TIMEOUT",
+          "example": "900",
+          "help": "Seconds a single consolidation LLM request may take.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#retain"
+        },
+        {
+          "name": "HINDSIGHT_API_CONSOLIDATION_LLM_BATCH_SIZE",
+          "example": "2",
+          "help": "Memories consolidated per LLM call.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#retain"
+        },
+        {
+          "name": "HINDSIGHT_API_CONSOLIDATION_LLM_REASONING_EFFORT",
+          "example": "low",
+          "help": "Reasoning effort for consolidation requests.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_CONSOLIDATION_RECONCILE_INTERVAL_SECONDS",
+          "example": "300",
+          "help": "Seconds between consolidation reconcile passes.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#retain"
+        },
+        {
+          "name": "HINDSIGHT_API_REFLECT_MAX_ITERATIONS",
+          "example": "10",
+          "help": "Reflect reasoning steps before it answers.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#reflect"
+        },
+        {
+          "name": "HINDSIGHT_API_REFLECT_MAX_COMPLETION_TOKENS",
+          "help": "Completion token budget for one reflect answer.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#reflect"
+        },
+        {
+          "name": "HINDSIGHT_API_REFLECT_LLM_REASONING_EFFORT",
+          "example": "medium",
+          "help": "Reasoning effort for reflect requests.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_REFLECT_SOURCE_FACTS_MAX_TOKENS",
+          "example": "-1",
+          "help": "Token budget for source facts; -1 means no limit.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#reflect"
+        },
+        {
+          "name": "HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_TIMEOUT",
+          "example": "600",
+          "help": "Seconds a single mental model refresh request may take.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_REASONING_EFFORT",
+          "example": "low",
+          "help": "Reasoning effort for mental model refresh.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_RETAIN_LLM_MODEL",
+          "help": "Model for retain; omit to inherit the LLM model.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_CONSOLIDATION_LLM_MODEL",
+          "help": "Model for consolidation; omit to inherit the LLM model.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_REFLECT_LLM_MODEL",
+          "help": "Model for reflect; omit to inherit the LLM model.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_MODEL",
+          "help": "Model for mental model refresh; omit to inherit the LLM model.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_RETAIN_LLM_MAX_CONCURRENT",
+          "example": "1",
+          "help": "Concurrent retain LLM requests; omit to inherit.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_CONSOLIDATION_LLM_MAX_CONCURRENT",
+          "example": "1",
+          "help": "Concurrent consolidation LLM requests; omit to inherit.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#per-operation-llm-configuration"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU",
+          "example": "true",
+          "help": "Run the torch embedding model on CPU only.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_LOCAL_TRUST_REMOTE_CODE",
+          "example": "true",
+          "help": "Run custom model code from the hub. Only for models you trust.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE",
+          "example": "onnx/model.onnx",
+          "help": "ONNX file inside the model repository.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#local-onnx-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH",
+          "help": "Local ONNX model folder instead of a hub ID.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#local-onnx-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH",
+          "help": "Tokenizer name or folder when the model needs a separate one.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#local-onnx-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE",
+          "example": "32",
+          "help": "Texts per ONNX batch. Lower it to cut memory use.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#local-onnx-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_ONNX_MAX_TOKENS",
+          "example": "512",
+          "help": "Token limit for one ONNX input.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#local-onnx-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING",
+          "example": "mean",
+          "help": "Pooling over token vectors: mean, cls or max.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#local-onnx-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE",
+          "example": "true",
+          "help": "Normalize output vectors. Part of the vector space.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#local-onnx-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX",
+          "example": "query: ",
+          "help": "Prefix for stored queries. Part of the vector space.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#separate-query-and-passage-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX",
+          "example": "passage: ",
+          "help": "Prefix for passages. Part of the vector space.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#separate-query-and-passage-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL",
+          "help": "OpenAI-compatible embeddings endpoint.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL",
+          "example": "text-embedding-3-small",
+          "help": "Remote embedding model.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS",
+          "help": "Requested size for models that support shortening.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embedding-dimensions"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_TEI_URL",
+          "help": "Text Embeddings Inference endpoint.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_TEI_BATCH_SIZE",
+          "example": "32",
+          "help": "Batch size sent to the TEI endpoint.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS",
+          "help": "Input token limit for remote embeddings.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_MAX_RETRIES",
+          "example": "4",
+          "help": "Retries for a failed embedding request.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_INITIAL_BACKOFF",
+          "example": "0.5",
+          "help": "First embedding retry delay in seconds.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_MAX_BACKOFF",
+          "example": "4.0",
+          "help": "Embedding retry delay ceiling in seconds.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX",
+          "help": "Instruction prefix for remote query embeddings.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#separate-query-and-passage-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX",
+          "help": "Instruction prefix for remote passage embeddings.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#separate-query-and-passage-embeddings"
+        },
+        {
+          "name": "HINDSIGHT_API_KB_EMBEDDINGS_DIMENSIONS",
+          "help": "Vector size when the provider does not infer it.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#knowledge-banks"
+        },
+        {
+          "name": "HINDSIGHT_API_KB_EMBEDDINGS_MODALITIES",
+          "example": "text,image",
+          "help": "Content types the openai provider embeds.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#knowledge-banks"
+        },
+        {
+          "name": "HINDSIGHT_API_KB_EMBEDDINGS_DEVICE",
+          "example": "cpu",
+          "help": "Device for the local provider: cpu, cuda or mps.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#knowledge-banks"
+        },
+        {
+          "name": "HINDSIGHT_API_KB_EMBEDDINGS_BATCH_SIZE",
+          "example": "32",
+          "help": "Documents embedded per batch.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#knowledge-banks"
+        },
+        {
+          "name": "HINDSIGHT_API_KB_EMBEDDINGS_MAX_IN_FLIGHT",
+          "example": "16",
+          "help": "Concurrent remote KB embedding requests; 0 is uncapped.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#knowledge-banks"
+        },
+        {
+          "name": "HINDSIGHT_API_KB_RERANKER_URL",
+          "help": "Remote reranker endpoint for KB passages.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#reranker"
+        },
+        {
+          "name": "HINDSIGHT_API_KB_RERANKER_MODEL",
+          "help": "Model name sent to the KB reranker.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#reranker"
+        },
+        {
+          "name": "HINDSIGHT_API_KB_RERANKER_MAX_TOKENS",
+          "example": "120000",
+          "help": "Token budget for KB reranking.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#reranker"
+        },
+        {
+          "name": "HINDSIGHT_API_REFLECT_KB_SEARCH_BUDGET",
+          "example": "mid",
+          "help": "KB search effort during reflect: low, mid or high.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#reflect-and-linked-knowledge-banks"
+        },
+        {
+          "name": "HINDSIGHT_API_REFLECT_KB_SEARCH_MAX_IMAGES",
+          "example": "4",
+          "help": "Images pulled from KBs per reflect run.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#reflect-and-linked-knowledge-banks"
+        },
+        {
+          "name": "HINDSIGHT_API_REFLECT_KB_SEARCH_IMAGES",
+          "example": "true",
+          "help": "Let reflect search KB images.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#reflect-and-linked-knowledge-banks"
+        },
+        {
+          "name": "HINDSIGHT_API_FILE_STORAGE_TYPE",
+          "example": "native",
+          "help": "Where retained originals live; native keeps them on this machine.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#file-storage"
+        },
+        {
+          "name": "HINDSIGHT_API_FILE_PARSER_ALLOWLIST",
+          "help": "Comma-separated extensions the parser may read.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#file-processing"
+        },
+        {
+          "name": "HINDSIGHT_API_FILE_CONVERSION_MAX_BATCH_SIZE",
+          "example": "10",
+          "help": "Files converted per batch.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#file-processing"
+        },
+        {
+          "name": "HINDSIGHT_API_FILE_CONVERSION_MAX_BATCH_SIZE_MB",
+          "example": "100",
+          "help": "Megabyte budget for one conversion batch.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#file-processing"
+        },
+        {
+          "name": "HINDSIGHT_API_WORKER_MAX_RETRIES",
+          "example": "10",
+          "help": "Retries per failed worker task.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#distributed-workers"
+        },
+        {
+          "name": "HINDSIGHT_API_WORKER_TASK_RETRY_BACKOFF_SECONDS",
+          "example": "60",
+          "help": "Seconds between worker task retries.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#distributed-workers"
+        },
+        {
+          "name": "HINDSIGHT_API_OPERATION_RETENTION_DAYS",
+          "example": "0",
+          "help": "Days of operation history to keep; 0 keeps all.",
+          "docs": "https://hindsight.vectorize.io/developer/configuration#distributed-workers"
+        }
+      ]
     }
   ],
   "setup": {

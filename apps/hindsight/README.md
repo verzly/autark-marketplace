@@ -37,6 +37,8 @@ HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX="query: "
 
 The **Configuration reference** link under the box opens the Hindsight variable list. Anything listed there that the recipe does not show in a tab can be added this way. Do not put credentials in the box: the value is stored in `settings.json` in plain text, so keep keys in the key-file settings.
 
+**Suggestions** next to the box lists the variables the recipe considers safe to add, with a search field, an example value and a documentation link for each. Choose **Insert** and the line is appended below the current content; variables already written in the box are marked **Already set** and cannot be picked twice. Tuning, provider and per-operation LLM variables live there; anything not listed still works when typed by hand.
+
 The installed dependencies support the default providers. Selecting another provider may require additional packages and configuration. Settings are not secret storage: keep keys in their separate files, and do not put credentials in the database URL. Selecting another database URL does not migrate existing data.
 
 Existing installations must run **Update** once to ensure python-dotenv supports the disable flag. The file picker for **LLM API key file** needs an Autark build that accepts the `file` setting kind; older builds reject the manifest. The loopback bind address and app-local pg0/Hugging Face/uv infrastructure paths remain fixed by the recipe.
