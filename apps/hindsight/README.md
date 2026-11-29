@@ -20,9 +20,26 @@ Use Hindsight's app settings in Autark, then restart Hindsight to apply changes.
 
 Use **Test** beside LLM base URL to check endpoint reachability and **Check** beside model ID to confirm the model is listed.
 
-The settings expose every Hindsight value supplied by this recipe: API port, database URL, LLM provider/base URL/model/key-file path/concurrency/timeout/retries/global and per-operation (retain, consolidation, reflect) reasoning effort/output language, retain timeout, embedding provider/ONNX model/dimensions, and reranker provider/FlashRank cache folder. Defaults remain OpenAI-compatible LLM, one concurrent request, ONNX `intfloat/multilingual-e5-small` with 384 dimensions, FlashRank and `pg0://hindsight`. This is not a settings editor for every option supported by upstream Hindsight.
+The settings are grouped into tabs: General, Database, LLM, Retain, Consolidation, Reflect, Embeddings, Knowledge Banks, File Processing, Workers, Maintenance and Advanced. The tabs hold the settings that are normally edited; the provider-specific and rarely used Hindsight variables live in the **Advanced** tab as plain `HINDSIGHT_API_NAME=value` lines. Defaults remain OpenAI-compatible LLM, one concurrent request, ONNX `intfloat/multilingual-e5-small` with 384 dimensions, FlashRank and `pg0://hindsight`.
 
-The installed dependencies support the default providers. Selecting another provider may require additional packages and configuration. Settings are not secret storage: keep the LLM key in its separate file, and do not put credentials in the database URL. Selecting another database URL does not migrate existing data.
+A blank optional field is removed from the environment at launch, so Hindsight applies its own default. This matters for numeric limits that distinguish unset from `0`: an optional number is therefore edited as text and only accepts digits when set. Blank prefixes are also unset, not empty strings.
+
+## Advanced environment
+
+The **Advanced** tab has one text box for the settings that are not in the form. Write one `HINDSIGHT_API_NAME=value` per line:
+
+```
+HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE=16
+HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX="query: "
+```
+
+`#` starts a comment line; blank lines are ignored. Matching single or double quotes around a value are removed, so spaces and an empty value can be written exactly. Every line must start with `HINDSIGHT_API_`; other names are rejected at start with the offending line number, because the recipe owns the database, cache and pg0 paths. Lines are applied after the form fields, so they win over a value set in a tab. An empty value is removed like a blank field.
+
+The **Configuration reference** link under the box opens the Hindsight variable list. Anything listed there that the recipe does not show in a tab can be added this way. Do not put credentials in the box: the value is stored in `settings.json` in plain text, so keep keys in the key-file settings.
+
+**Suggestions** next to the box lists the variables the recipe considers safe to add, with a search field, an example value and a documentation link for each. Choose **Insert** and the line is appended below the current content; variables already written in the box are marked **Already set** and cannot be picked twice. Tuning, provider and per-operation LLM variables live there; anything not listed still works when typed by hand.
+
+The installed dependencies support the default providers. Selecting another provider may require additional packages and configuration. Settings are not secret storage: keep keys in their separate files, and do not put credentials in the database URL. Selecting another database URL does not migrate existing data.
 
 Existing installations must run **Update** once to ensure python-dotenv supports the disable flag. The file picker for **LLM API key file** needs an Autark build that accepts the `file` setting kind; older builds reject the manifest. The loopback bind address and app-local pg0/Hugging Face/uv infrastructure paths remain fixed by the recipe.
 
@@ -33,13 +50,30 @@ By default, all recipe-managed runtime files stay under `<Autark root>/apps/hind
 - `venv`: Python packages.
 - `pg0`: database files, instance metadata and extracted PostgreSQL binaries.
 - `cache`: Hugging Face, FlashRank and uv caches.
+- `maintenance`: the embedding identity record used by the start guard.
 - `llm-api-key.txt`: default secret file; protect it with appropriate filesystem permissions.
 
 An explicitly selected external key file is read only. A custom database URL or FlashRank cache folder changes where those files are stored. The recipe does not edit OpenCode configuration, global environment variables or existing Hindsight installations. It does not import data from `~/.pg0` or `~/.hindsight`.
 
 Stop Hindsight before backing up `pg0`. Keep a separate copy of the key file. Removing the app folder deletes its database and local secrets. Back up before updating; package pins do not freeze every transitive dependency.
 
-Embeddings use `intfloat/multilingual-e5-small` with 384 dimensions. Changing the embedding model for existing data requires re-embedding; matching dimensions alone is not sufficient.
+Embeddings use `intfloat/multilingual-e5-small` with 384 dimensions. Changing the embedding model for existing data requires re-embedding; matching dimensions alone is not sufficient. See the next section.
+
+## Embeddings
+
+The **Embeddings** tab edits the Memory Bank embedder. The vector space is determined by the provider, model identity, dimensions, normalization and the query/passage prefixes; a change to any of those needs a re-embed for existing memories. Batch size, concurrency, device and credentials normally do not.
+
+Provider applicability in this recipe:
+
+- `onnx` is installed and is the default. `ONNX model ID`, `ONNX dimensions` and `ONNX device` are in the tab; the model file, token limit, batch size, pooling, normalization and both prefixes are Advanced lines (`HINDSIGHT_API_EMBEDDINGS_ONNX_*`). `cuda` needs a CUDA build of onnxruntime, which this recipe does not install.
+- `tei` works against an external Text Embeddings Inference server; set `HINDSIGHT_API_EMBEDDINGS_TEI_URL` and `HINDSIGHT_API_EMBEDDINGS_TEI_BATCH_SIZE` in Advanced.
+- `openai` and other OpenAI-compatible endpoints use `HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL`, `_MODEL`, optional `_DIMENSIONS` and the key file setting.
+- `local` needs the torch and sentence-transformers packages, which this recipe does not install. `Local model` is editable so the recipe stays compatible with an environment that has them.
+- `cohere`, `google`, `nvidia`, `litellm` and the other providers Hindsight 1.3.0 knows need packages or environment variables this recipe does not provide. Add their `HINDSIGHT_API_EMBEDDINGS_*` lines only if you installed those dependencies yourself.
+
+`HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS` and `_OPENAI_DIMENSIONS` are optional: leaving them out keeps the Hindsight default for that provider. The recipe keeps one remote embedding request and one local worker running at a time unless an Advanced line raises them.
+
+This recipe checks the embedding settings at every start. It stores the embedding identity of the database in `<app>/maintenance/embeddings.json` and refuses to start when the settings no longer match it, because Hindsight would otherwise mix vectors from two models. The Maintenance actions below move that record forward; do not delete the file by hand.
 
 ## OpenCode
 
@@ -71,11 +105,16 @@ Recipe `2026.11.8` declares this host-executable use with `requirements.pg0: tru
 Hindsight 1.3.0 ships knowledge banks: persistent, searchable reference collections separate from a memory bank. They are enabled by default. Autark defaults `HINDSIGHT_API_KB_EMBEDDINGS_PROVIDER` to `text`, which reuses this app's ONNX embeddings, so documents and markdown work without extra packages or an API key.
 
 - `local` embeddings (EmbeddingGemma, multimodal) need the torch/sentence-transformers stack, which this recipe does not install.
-- `openai`, `gemini`, `voyage` and `cohere` need their own provider key.
+- `openai`, `gemini`, `voyage` and `cohere` need their own provider key. The **Knowledge Banks** tab also edits model, dimensions, modalities and device, so a supported remote provider can be configured without a `.env` file.
+- `text` inherits the Memory Bank embedder. Changing the Memory Bank model therefore changes the knowledge bank vector space too; with populated banks, run a supported re-index or re-ingest in an isolated deployment before the change. This recipe neither re-indexes nor re-embeds knowledge banks.
+- Knowledge bank batch size and concurrency are Advanced lines (`HINDSIGHT_API_KB_EMBEDDINGS_BATCH_SIZE`, `_MAX_IN_FLIGHT`); they default to the provider values (32 and 16). Set 4 and 1 on a small machine; `0` means uncapped for concurrency.
 - Knowledge banks are used by **reflect**, not by memory recall or the coding agent's automatic session recall. Ask a reflect question, or search the bank directly.
 - Create and fill banks in the **Hindsight Control Plane** app (a separate marketplace app; point its API URL at this app's port) or through the Hindsight API. Then link them under a memory bank's Bank Configuration. Re-uploading with the same `document_id` replaces the document; it is not model training and does not rewrite content.
 - With the `openai` (or `gemini`, `voyage`, `cohere`) provider, set the knowledge bank embeddings base URL and key file settings; they map to `HINDSIGHT_API_KB_EMBEDDINGS_BASE_URL` and `HINDSIGHT_API_KB_EMBEDDINGS_API_KEY` at launch. `text` needs neither. Both the LLM and the knowledge bank base URL accept plain `http` only for a loopback, private-range or dotless host, because the key travels with the request; a remote endpoint must use `https`.
 - The recipe installs no `hindsight` CLI entry point, so the upstream `hindsight bank set-config` command is not available here; use the dashboard or the API instead.
+- `Knowledge bank reranker URL` is optional and empty by default. When set, it is validated like the other endpoints at launch.
+
+Recipe `2026.11.29` adds the missing knowledge bank fields.
 
 Recipe `2026.11.9` adds the knowledge bank settings.
 
@@ -94,7 +133,26 @@ Local reasoning models routinely exceed the upstream 300 second reflect limit. T
 | Mental model refresh concurrency | 1 | Parallel refresh calls; keep 1 for one local server |
 | Mental model refresh retries | 2 | Retries per refresh call |
 
-If a refresh stops with `OutputTooLongError`, no explicit `HINDSIGHT_API_REFLECT_MAX_COMPLETION_TOKENS` is set by this recipe; the model server's own output and context limits still apply. Recipe `2026.11.10` adds these settings.
+If a refresh stops with `OutputTooLongError`, set **Reflect completion token limit** to a value the model server can produce; blank leaves the limit to the server. Recipe `2026.11.10` adds the reflect and mental model settings.
+
+## Files and documents
+
+Hindsight 1.3.0 can parse uploaded documents (PDF, Word, PowerPoint, Excel and text through markitdown, which is part of the installed package) and store the originals next to the extracted facts.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| File upload API | on | Lets clients upload documents |
+| Document export API | on | Lets clients export stored documents |
+| Document import API | on | Lets clients import documents into memory |
+| Delete uploaded files after retain | off | Upstream defaults to on; this recipe keeps the originals, so disk use grows with every upload |
+| Document parser | markitdown | Parser used for conversion |
+| Allowed parsers | Advanced: `HINDSIGHT_API_FILE_PARSER_ALLOWLIST` | Blank allows every registered parser |
+| Files per batch | 10 | Files in one conversion batch |
+| Batch size limit (MB) | 100 | Combined size of one conversion batch |
+
+Deleting after retain is permanent: Hindsight cannot recover a removed original. Back up before enabling it, and back up external storage if you change the storage location. A clean database or a restored logical backup does not recreate documents whose parser output or storage objects were lost outside it.
+
+Recipe `2026.11.29` adds these settings.
 
 ## Queue, retry and worker tuning
 
@@ -113,7 +171,51 @@ If a refresh stops with `OutputTooLongError`, no explicit `HINDSIGHT_API_REFLECT
 | Consolidation wall-clock limit | 14400 s | Whole consolidation task, `0` disables |
 | Consolidation reconcile interval | 300 s | How often unconsolidated memories are scheduled again |
 | Background worker | on | Processes queued operations serially |
-| Worker retries / retry backoff | 10 / 60 s | Whole-operation retries |
+| Worker slots | 2 | Operations processed at the same time; keep it small for one local model |
+| Worker ID | `autark` | Identifies this installation's worker in the queue; keep it stable |
+| Worker retries / retry backoff | Advanced: 10 / 60 s | Whole-operation retries |
 | Operation history retention | 0 days | `0` keeps payloads so a failed task can be retried |
 
-Recipe `2026.11.28` adds these settings and raises the existing LLM and retain timeouts. Restart Hindsight after changing them.
+Recipe `2026.11.28` adds these settings and raises the existing LLM and retain timeouts. Recipe `2026.11.29` adds worker slots and the worker ID. Restart Hindsight after changing them.
+
+## Maintenance actions
+
+The app has a **Maintenance** settings tab for the action parameters and an action button list. The actions call the `hindsight-admin.exe` that ships inside the app's virtual environment with the same environment and app-local pg0 setup as the API. Arguments are logged by Autark, so no key is passed on a command line; keys stay in their key files.
+
+| Action | What it does |
+| --- | --- |
+| Check admin tool | Prints the installed admin command list. Use it to confirm the tool exists after an update. |
+| Worker status | Shows the processing tasks grouped by worker for one schema. |
+| Back up database | Writes a logical schema backup zip to **Backup archive path**. |
+| Export memory bank | Writes one bank (with operation history) to **Bank export path**. |
+| Check bank integrity (dry run) | Reports broken banks without changing anything. |
+| Repair memory banks | Repairs all banks; it changes data, so it asks first. |
+| Re-embed memory banks | Rebuilds vectors for every schema with the current embedding settings. |
+| Finish re-embedding | Releases the old vectors after a verified restart. |
+| Restore database | Replaces the data in the chosen schema from **Restore archive path**. This deletes the current data. |
+| Import memory bank | Imports an archive into a bank that must not exist yet. |
+| Decommission worker | Releases the tasks of one broken worker ID. |
+| Run database migration | Runs the packaged schema migration. Use it only when an update asks for it. |
+
+The action parameters live under the same **Maintenance** tab:
+
+- **PostgreSQL schema** (`public` by default).
+- **Backup archive path**, **Bank export path**: keep them under `<Autark root>/backups/hindsight/` so an app removal does not delete them. The actions overwrite an existing file, so change the name for each backup.
+- **Memory bank ID** for export, **Restore archive path**, **Bank import path**, **Worker to decommission**.
+
+Back up before restore, repair or a migration. A restore replaces the schema wholesale; a config revert is not a rollback. This recipe does not offer cancel or rollback for these commands, and a killed process is reported as a failure, not as success.
+
+## Changing the embedding model
+
+The start guard makes the migration order explicit:
+
+1. With Hindsight **running on the old settings**, change the embedding settings you want. Startup refuses the new settings while the stored vectors still belong to the old model, so keep the app running until step 3.
+2. Run **Re-embed memory banks**. It reads the new settings from the environment, keeps the running API on the old model and asks the database to swap each schema. Recall may be degraded and old-model writes are rejected while this runs.
+3. Stop and start Hindsight. The guard now recognises the swapped state and lets the app start, with a reminder.
+4. Run **Finish re-embedding**. It releases the old vectors and records the new embedding identity.
+
+If the fill fails, run it again with the same settings; it resumes. Do not change the settings again mid-way, and do not treat a killed run as success. If Hindsight cannot start because the action needs a running database, start it once with the **old** settings, stop it, then run the action and continue from step 2.
+
+Knowledge banks are not re-embedded by this action. With the `text` provider they inherit the Memory Bank embedder, so change the model only after a supported re-index or re-ingest path is available for populated banks; otherwise keep the old model. Re-ingesting is not lossless: preserve originals and document IDs, and test a small known-answer document through the Control Plane or the API before a cutover.
+
+Recipe `2026.11.29` adds the maintenance actions and the start guard.
