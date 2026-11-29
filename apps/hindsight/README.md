@@ -35,6 +35,7 @@ By default, all recipe-managed runtime files stay under `<Autark root>/apps/hind
 - `venv`: Python packages.
 - `pg0`: database files, instance metadata and extracted PostgreSQL binaries.
 - `cache`: Hugging Face, FlashRank and uv caches.
+- `maintenance`: the embedding identity record used by the start guard.
 - `llm-api-key.txt`: default secret file; protect it with appropriate filesystem permissions.
 
 An explicitly selected external key file is read only. A custom database URL or FlashRank cache folder changes where those files are stored. The recipe does not edit OpenCode configuration, global environment variables or existing Hindsight installations. It does not import data from `~/.pg0` or `~/.hindsight`.
@@ -57,7 +58,7 @@ Provider applicability in this recipe:
 
 `embeddings_max_input_tokens`, `embeddings_openai_dimensions` and the remote prefixes are optional: blank keeps the Hindsight default for that provider.
 
-This recipe does not run the re-embedding migration for you, and saving a different model does not migrate stored vectors. The admin commands for that are not exposed yet; until they are, change the model only with a verified backup and a planned offline migration using Hindsight's own `hindsight-admin reembed` workflow.
+This recipe checks the embedding settings at every start. It stores the embedding identity of the database in `<app>/maintenance/embeddings.json` and refuses to start when the settings no longer match it, because Hindsight would otherwise mix vectors from two models. The Maintenance actions below move that record forward; do not delete the file by hand.
 
 ## OpenCode
 
@@ -161,3 +162,45 @@ Recipe `2026.11.29` adds these settings.
 | Operation history retention | 0 days | `0` keeps payloads so a failed task can be retried |
 
 Recipe `2026.11.28` adds these settings and raises the existing LLM and retain timeouts. Recipe `2026.11.29` adds worker slots and the worker ID. Restart Hindsight after changing them.
+
+## Maintenance actions
+
+The app has a **Maintenance** settings tab for the action parameters and an action button list. The actions call the `hindsight-admin.exe` that ships inside the app's virtual environment with the same environment and app-local pg0 setup as the API. Arguments are logged by Autark, so no key is passed on a command line; keys stay in their key files.
+
+| Action | What it does |
+| --- | --- |
+| Check admin tool | Prints the installed admin command list. Use it to confirm the tool exists after an update. |
+| Worker status | Shows the processing tasks grouped by worker for one schema. |
+| Back up database | Writes a logical schema backup zip to **Backup archive path**. |
+| Export memory bank | Writes one bank (with operation history) to **Bank export path**. |
+| Check bank integrity (dry run) | Reports broken banks without changing anything. |
+| Repair memory banks | Repairs all banks; it changes data, so it asks first. |
+| Re-embed memory banks | Rebuilds vectors for every schema with the current embedding settings. |
+| Finish re-embedding | Releases the old vectors after a verified restart. |
+| Restore database | Replaces the data in the chosen schema from **Restore archive path**. This deletes the current data. |
+| Import memory bank | Imports an archive into a bank that must not exist yet. |
+| Decommission worker | Releases the tasks of one broken worker ID. |
+| Run database migration | Runs the packaged schema migration. Use it only when an update asks for it. |
+
+The action parameters live under the same **Maintenance** tab:
+
+- **PostgreSQL schema** (`public` by default).
+- **Backup archive path**, **Bank export path**: keep them under `<Autark root>/backups/hindsight/` so an app removal does not delete them. The actions overwrite an existing file, so change the name for each backup.
+- **Memory bank ID** for export, **Restore archive path**, **Bank import path**, **Worker to decommission**.
+
+Back up before restore, repair or a migration. A restore replaces the schema wholesale; a config revert is not a rollback. This recipe does not offer cancel or rollback for these commands, and a killed process is reported as a failure, not as success.
+
+## Changing the embedding model
+
+The start guard makes the migration order explicit:
+
+1. With Hindsight **running on the old settings**, change the embedding settings you want. Startup refuses the new settings while the stored vectors still belong to the old model, so keep the app running until step 3.
+2. Run **Re-embed memory banks**. It reads the new settings from the environment, keeps the running API on the old model and asks the database to swap each schema. Recall may be degraded and old-model writes are rejected while this runs.
+3. Stop and start Hindsight. The guard now recognises the swapped state and lets the app start, with a reminder.
+4. Run **Finish re-embedding**. It releases the old vectors and records the new embedding identity.
+
+If the fill fails, run it again with the same settings; it resumes. Do not change the settings again mid-way, and do not treat a killed run as success. If Hindsight cannot start because the action needs a running database, start it once with the **old** settings, stop it, then run the action and continue from step 2.
+
+Knowledge banks are not re-embedded by this action. With the `text` provider they inherit the Memory Bank embedder, so change the model only after a supported re-index or re-ingest path is available for populated banks; otherwise keep the old model. Re-ingesting is not lossless: preserve originals and document IDs, and test a small known-answer document through the Control Plane or the API before a cutover.
+
+Recipe `2026.11.29` adds the maintenance actions and the start guard.

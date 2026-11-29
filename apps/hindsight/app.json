@@ -11,6 +11,10 @@
     {
       "question": "A knowledge bank document does not show up in recall",
       "answer": "Knowledge banks are queried by reflect, not by recall or session memory search. Ask a reflect question, or search the bank directly. Manage banks through the separate Hindsight Control Plane app (set its API URL to this app's port) or the Hindsight API. The default text embeddings provider reuses the ONNX model, so no extra packages are needed."
+    },
+    {
+      "question": "Hindsight refuses to start after I changed the embedding settings",
+      "answer": "The stored vectors belong to the previous embedding model. That is the start guard, not a bug. Keep the app on the old settings, run the Re-embed memory banks action, then restart and run Finish re-embedding. The Changing the embedding model section of the app README describes the order."
     }
   ],
   "description": "Local memory API with ONNX embeddings, FlashRank and embedded PostgreSQL. Requires a running OpenAI-compatible LLM.",
@@ -741,6 +745,62 @@
       "default": 0,
       "help": "0 keeps the payloads and history of background operations, so a failed task can still be retried later.",
       "group": "Workers"
+    },
+    {
+      "key": "maintenance_schema",
+      "label": "PostgreSQL schema",
+      "kind": "text",
+      "default": "public",
+      "help": "Schema used by the maintenance actions. public is the base schema; tenant bank schemas are handled by the actions that walk every schema.",
+      "group": "Maintenance"
+    },
+    {
+      "key": "maintenance_backup_file",
+      "label": "Backup archive path",
+      "kind": "text",
+      "default": "{root}/backups/hindsight/hindsight-backup.zip",
+      "help": "Where 'Back up database' writes its zip. The action overwrites an existing file, so use a new name for each backup.",
+      "group": "Maintenance"
+    },
+    {
+      "key": "maintenance_bank_id",
+      "label": "Memory bank ID",
+      "kind": "text",
+      "default": "",
+      "help": "Bank ID used by 'Export memory bank'. Read it in the Hindsight Control Plane or from the API.",
+      "group": "Maintenance"
+    },
+    {
+      "key": "maintenance_export_file",
+      "label": "Bank export path",
+      "kind": "text",
+      "default": "{root}/backups/hindsight/bank-export.zip",
+      "help": "Where 'Export memory bank' writes the archive.",
+      "group": "Maintenance"
+    },
+    {
+      "key": "maintenance_restore_file",
+      "label": "Restore archive path",
+      "kind": "text",
+      "default": "",
+      "help": "Backup zip read by 'Restore database'. Leave empty until you actually restore.",
+      "group": "Maintenance"
+    },
+    {
+      "key": "maintenance_import_file",
+      "label": "Bank import path",
+      "kind": "text",
+      "default": "",
+      "help": "Bank archive read by 'Import memory bank'. The target bank must not exist yet.",
+      "group": "Maintenance"
+    },
+    {
+      "key": "maintenance_worker_id",
+      "label": "Worker to decommission",
+      "kind": "text",
+      "default": "",
+      "help": "Worker ID passed to 'Decommission worker'. Only needed when one worker is broken and its tasks must be released.",
+      "group": "Maintenance"
     }
   ],
   "setup": {
@@ -788,7 +848,9 @@
       "{app}/venv/Scripts/python.exe",
       "-I",
       "-c",
-      "import os, sys\nfrom pathlib import Path\n\n\ndef read_key(var, label, required):\n    path = os.environ.get(var, '').strip()\n    if not path:\n        if required:\n            sys.exit('Set the ' + label + ' setting to a UTF-8 file that contains only the key.')\n        return ''\n    try:\n        value = Path(path).read_text(encoding='utf-8-sig').strip()\n    except (OSError, UnicodeError):\n        sys.exit('Cannot read the ' + label + ' file. Check the path setting and UTF-8 encoding.')\n    if not value:\n        sys.exit('The ' + label + ' file is empty.')\n    return value\n\n\ndef check_endpoint(value, label):\n    import ipaddress, urllib.parse\n    parsed = urllib.parse.urlsplit(value)\n    if parsed.scheme not in ('http', 'https') or not parsed.hostname:\n        sys.exit('The ' + label + ' must be an http(s) URL with a host.')\n    host = parsed.hostname\n    local = host == 'localhost' or host.endswith('.localhost')\n    try:\n        address = ipaddress.ip_address(host)\n        local = local or address.is_loopback or address.is_private\n    except ValueError:\n        local = local or '.' not in host\n    if parsed.scheme == 'http' and not local:\n        sys.exit('Plain http is allowed only for a local ' + label + '; use https for a remote host.')\n    return value\n\n\n# Autark renders every mapped setting, so a blank field arrives as an empty\n# variable. Hindsight distinguishes unset from empty, so drop the empty ones.\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\nos.environ['HINDSIGHT_API_LLM_API_KEY'] = read_key('AUTARK_HINDSIGHT_KEY_FILE', 'LLM API key', True)\n\nkb_key = read_key('AUTARK_HINDSIGHT_KB_KEY_FILE', 'knowledge bank key', False)\nif kb_key:\n    os.environ['HINDSIGHT_API_KB_EMBEDDINGS_API_KEY'] = kb_key\n\nembeddings_key = read_key('AUTARK_HINDSIGHT_EMBEDDINGS_KEY_FILE', 'embedding API key', False)\nif embeddings_key:\n    os.environ['HINDSIGHT_API_EMBEDDINGS_OPENAI_API_KEY'] = embeddings_key\n\nendpoints = {\n    'HINDSIGHT_API_LLM_BASE_URL': 'LLM endpoint',\n    'HINDSIGHT_API_KB_EMBEDDINGS_BASE_URL': 'knowledge bank endpoint',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL': 'embeddings endpoint',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL': 'TEI endpoint',\n    'HINDSIGHT_API_KB_RERANKER_URL': 'knowledge bank reranker endpoint',\n}\nfor name, label in endpoints.items():\n    value = os.environ.get(name, '').strip()\n    if value:\n        os.environ[name] = check_endpoint(value, label)\n\nfrom hindsight_api.main import main\nmain()\n",
+      "import json, os, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\ndef read_key(var, label, required):\n    path = os.environ.get(var, '').strip()\n    if not path:\n        if required:\n            sys.exit('Set the ' + label + ' setting to a UTF-8 file that contains only the key.')\n        return ''\n    try:\n        value = Path(path).read_text(encoding='utf-8-sig').strip()\n    except (OSError, UnicodeError):\n        sys.exit('Cannot read the ' + label + ' file. Check the path setting and UTF-8 encoding.')\n    if not value:\n        sys.exit('The ' + label + ' file is empty.')\n    return value\n\n\ndef check_endpoint(value, label):\n    import ipaddress, urllib.parse\n    parsed = urllib.parse.urlsplit(value)\n    if parsed.scheme not in ('http', 'https') or not parsed.hostname:\n        sys.exit('The ' + label + ' must be an http(s) URL with a host.')\n    host = parsed.hostname\n    local = host == 'localhost' or host.endswith('.localhost')\n    try:\n        address = ipaddress.ip_address(host)\n        local = local or address.is_loopback or address.is_private\n    except ValueError:\n        local = local or '.' not in host\n    if parsed.scheme == 'http' and not local:\n        sys.exit('Plain http is allowed only for a local ' + label + '; use https for a remote host.')\n    return value\n\n\nargs = sys.argv[1:]\nstate_path = None\nif len(args) >= 2 and args[0] == '--autark-state':\n    state_path = Path(args[1])\n    del sys.argv[1:3]\n\n# Autark renders every mapped setting, so a blank field arrives as an empty\n# variable. Hindsight distinguishes unset from empty, so drop the empty ones.\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\nos.environ['HINDSIGHT_API_LLM_API_KEY'] = read_key('AUTARK_HINDSIGHT_KEY_FILE', 'LLM API key', True)\n\nkb_key = read_key('AUTARK_HINDSIGHT_KB_KEY_FILE', 'knowledge bank key', False)\nif kb_key:\n    os.environ['HINDSIGHT_API_KB_EMBEDDINGS_API_KEY'] = kb_key\n\nembeddings_key = read_key('AUTARK_HINDSIGHT_EMBEDDINGS_KEY_FILE', 'embedding API key', False)\nif embeddings_key:\n    os.environ['HINDSIGHT_API_EMBEDDINGS_OPENAI_API_KEY'] = embeddings_key\n\nendpoints = {\n    'HINDSIGHT_API_LLM_BASE_URL': 'LLM endpoint',\n    'HINDSIGHT_API_KB_EMBEDDINGS_BASE_URL': 'knowledge bank endpoint',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL': 'embeddings endpoint',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL': 'TEI endpoint',\n    'HINDSIGHT_API_KB_RERANKER_URL': 'knowledge bank reranker endpoint',\n}\nfor name, label in endpoints.items():\n    value = os.environ.get(name, '').strip()\n    if value:\n        os.environ[name] = check_endpoint(value, label)\n\n# Refuse to serve a database whose vectors were built for another embedding\n# space. The maintenance actions move 'target'/'swapped' forward.\nif state_path is not None:\n    current = fingerprint()\n    state = read_state(state_path)\n    finished = state.get('finished')\n    if not finished:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n        write_state(state_path, state)\n    elif same(current, finished):\n        stale_target = state.pop('target', None)\n        stale_swapped = state.pop('swapped', None)\n        if stale_target is not None or stale_swapped is not None:\n            write_state(state_path, state)\n    elif same(current, state.get('target') or {}) and state.get('swapped'):\n        print('Re-embedded data is ready. Run \"Finish re-embedding\" after this start to release the old vectors.')\n    else:\n        sys.exit('Hindsight: the embedding settings changed (' + changed_keys(finished, current) + '). '\n                 'The stored vectors belong to the previous model. Start the app with the old settings, '\n                 'apply the new values while it runs, run the \"Re-embed memory banks\" action, '\n                 'then restart and run \"Finish re-embedding\".')\n\nfrom hindsight_api.main import main\nmain()\n",
+      "--autark-state",
+      "{app}/maintenance/embeddings.json",
       "--host",
       "127.0.0.1",
       "--port",
@@ -894,5 +956,209 @@
     "XDG_CACHE_HOME": "{app}/cache",
     "UV_CACHE_DIR": "{app}/cache/uv",
     "AUTARK_PG0_EXE": "{root}/runtime/mise-data/shims/pg0.exe"
-  }
+  },
+  "actions": [
+    {
+      "id": "check-admin-tool",
+      "label": "Check admin tool",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "--help"
+      ]
+    },
+    {
+      "id": "worker-status",
+      "label": "Worker status",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "worker-status",
+        "--schema",
+        "{settings.maintenance_schema}"
+      ]
+    },
+    {
+      "id": "backup",
+      "label": "Back up database",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "backup",
+        "{settings.maintenance_backup_file}",
+        "--schema",
+        "{settings.maintenance_schema}"
+      ]
+    },
+    {
+      "id": "export-bank",
+      "label": "Export memory bank",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "export-bank",
+        "--bank",
+        "{settings.maintenance_bank_id}",
+        "--output",
+        "{settings.maintenance_export_file}",
+        "--schema",
+        "{settings.maintenance_schema}",
+        "--include-history"
+      ]
+    },
+    {
+      "id": "repair-bank-dry-run",
+      "label": "Check bank integrity (dry run)",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "repair-bank",
+        "--all",
+        "--dry-run"
+      ]
+    },
+    {
+      "id": "repair-bank",
+      "label": "Repair memory banks",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "repair-bank",
+        "--all"
+      ],
+      "confirm": true
+    },
+    {
+      "id": "reembed",
+      "label": "Re-embed memory banks",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "--autark-mark",
+        "fill",
+        "reembed",
+        "--all-schemas",
+        "--batch-size",
+        "32",
+        "--concurrency",
+        "1",
+        "--sleep",
+        "1"
+      ],
+      "confirm": true
+    },
+    {
+      "id": "reembed-finish",
+      "label": "Finish re-embedding",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "--autark-mark",
+        "finish",
+        "reembed",
+        "--all-schemas",
+        "--finish"
+      ],
+      "confirm": true
+    },
+    {
+      "id": "restore",
+      "label": "Restore database",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "restore",
+        "{settings.maintenance_restore_file}",
+        "--schema",
+        "{settings.maintenance_schema}",
+        "--yes"
+      ],
+      "confirm": true
+    },
+    {
+      "id": "import-bank",
+      "label": "Import memory bank",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "import-bank",
+        "--archive",
+        "{settings.maintenance_import_file}",
+        "--schema",
+        "{settings.maintenance_schema}"
+      ],
+      "confirm": true
+    },
+    {
+      "id": "decommission-worker",
+      "label": "Decommission worker",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "decommission-worker",
+        "{settings.maintenance_worker_id}",
+        "--schema",
+        "{settings.maintenance_schema}"
+      ],
+      "confirm": true
+    },
+    {
+      "id": "run-db-migration",
+      "label": "Run database migration",
+      "run": [
+        "{app}/venv/Scripts/python.exe",
+        "-I",
+        "-c",
+        "import json, os, subprocess, sys\nfrom pathlib import Path\n\nKEYS = (\n    'HINDSIGHT_API_EMBEDDINGS_PROVIDER',\n    'HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_FILE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_TOKENIZER_NAME_OR_PATH',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_POOLING',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_NORMALIZE',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_ONNX_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL',\n    'HINDSIGHT_API_EMBEDDINGS_OPENAI_DIMENSIONS',\n    'HINDSIGHT_API_EMBEDDINGS_TEI_URL',\n    'HINDSIGHT_API_EMBEDDINGS_QUERY_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_PASSAGE_PREFIX',\n    'HINDSIGHT_API_EMBEDDINGS_MAX_INPUT_TOKENS',\n)\n\n\ndef fingerprint():\n    return {key: os.environ.get(key) for key in KEYS}\n\n\ndef read_state(path):\n    try:\n        return json.loads(path.read_text(encoding='utf-8'))\n    except (OSError, ValueError):\n        return {}\n\n\ndef write_state(path, state):\n    try:\n        path.parent.mkdir(parents=True, exist_ok=True)\n        path.write_text(json.dumps(state, indent=2, sort_keys=True) + '\\n', encoding='utf-8')\n    except OSError as error:\n        print('warning: cannot write ' + str(path) + ': ' + str(error), file=sys.stderr)\n\n\ndef same(before, now):\n    return all(before.get(key) == now.get(key) for key in KEYS)\n\n\ndef changed_keys(before, now):\n    names = []\n    for key in KEYS:\n        if before.get(key) != now.get(key):\n            names.append(key[len('HINDSIGHT_API_EMBEDDINGS_'):])\n    return ', '.join(sorted(names))\n\n\nargs = sys.argv[1:]\nstate_path = None\nmark = ''\nwhile len(args) >= 2 and args[0] in ('--autark-state', '--autark-mark'):\n    if args[0] == '--autark-state':\n        state_path = Path(args[1])\n    else:\n        mark = args[1]\n    del args[0:2]\n\nfor name in [n for n, v in os.environ.items() if n.startswith('HINDSIGHT_API_') and v == '']:\n    del os.environ[name]\n\npg0 = os.environ.get('AUTARK_PG0_EXE', '')\nif pg0 and Path(pg0).is_file():\n    os.environ['PG0_EXECUTABLE'] = pg0\n\n\ncode = subprocess.call([r'{app}/venv/Scripts/hindsight-admin.exe', *args])\nif code == 0 and state_path is not None and mark:\n    state = read_state(state_path)\n    current = fingerprint()\n    if mark == 'fill':\n        state['target'] = current\n        state['swapped'] = True\n    else:\n        state['finished'] = current\n        state.pop('target', None)\n        state.pop('swapped', None)\n    write_state(state_path, state)\nsys.exit(code)\n",
+        "--autark-state",
+        "{app}/maintenance/embeddings.json",
+        "run-db-migration"
+      ],
+      "confirm": true
+    }
+  ]
 }
