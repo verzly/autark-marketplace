@@ -55,7 +55,7 @@ By default, all recipe-managed runtime files stay under `<Autark root>/apps/hind
 
 An explicitly selected external key file is read only. A custom database URL or FlashRank cache folder changes where those files are stored. The recipe does not edit OpenCode configuration, global environment variables or existing Hindsight installations. It does not import data from `~/.pg0` or `~/.hindsight`.
 
-Stop Hindsight before backing up `pg0`. Keep a separate copy of the key file. Removing the app folder deletes its database and local secrets. Back up before updating; package pins do not freeze every transitive dependency.
+Stop Hindsight before backing up `pg0`. Keep a separate copy of the key file. Removing the app folder deletes its database and local secrets. Back up before updating; package pins do not freeze every transitive dependency. Autark also copies `settings.json` to `settings.json.bak-<timestamp>` before an update replaces it.
 
 Embeddings use `intfloat/multilingual-e5-small` with 384 dimensions. Changing the embedding model for existing data requires re-embedding; matching dimensions alone is not sufficient. See the next section.
 
@@ -176,7 +176,7 @@ Recipe `2026.11.29` adds these settings.
 | Worker retries / retry backoff | Advanced: 10 / 60 s | Whole-operation retries |
 | Operation history retention | 0 days | `0` keeps payloads so a failed task can be retried |
 
-Recipe `2026.11.28` adds these settings and raises the existing LLM and retain timeouts. Recipe `2026.11.29` adds worker slots and the worker ID. Recipe `2026.11.31` restores these values as fixed environment defaults after `2026.11.30` moved them out of the form; an entry in the Advanced box still overrides them. Recipe `2026.11.32` folds the settings into six tabs: General, LLM, Memory, Embeddings, Maintenance and Advanced. Restart Hindsight after changing them.
+Recipe `2026.11.28` adds these settings and raises the existing LLM and retain timeouts. Recipe `2026.11.29` adds worker slots and the worker ID. Recipe `2026.11.31` restores these values as fixed environment defaults after `2026.11.30` moved them out of the form; an entry in the Advanced box still overrides them. Recipe `2026.11.32` folds the settings into tabs. Recipe `2026.11.33` removes the Memory tab (its fields move to Advanced), keeps only the backup folder in Maintenance, and writes a timestamped backup zip there; an empty folder setting prompts for one. Restart Hindsight after changing them.
 
 ## Maintenance actions
 
@@ -186,7 +186,7 @@ The app has a **Maintenance** settings tab for the action parameters and an acti
 | --- | --- |
 | Check admin tool | Prints the installed admin command list. Use it to confirm the tool exists after an update. |
 | Worker status | Shows the processing tasks grouped by worker for one schema. |
-| Back up database | Writes a logical schema backup zip to **Backup archive path**. |
+| Back up database | Writes `hindsight-backup-YYYYMMDD-HHMMSS.zip` to **Backup folder**. |
 | Export memory bank | Writes one bank (with operation history) to **Bank export path**. |
 | Check bank integrity (dry run) | Reports broken banks without changing anything. |
 | Repair memory banks | Repairs all banks; it changes data, so it asks first. |
@@ -197,11 +197,10 @@ The app has a **Maintenance** settings tab for the action parameters and an acti
 | Decommission worker | Releases the tasks of one broken worker ID. |
 | Run database migration | Runs the packaged schema migration. Use it only when an update asks for it. |
 
-The action parameters live under the same **Maintenance** tab:
+The **Backup folder** is under **Maintenance**. The other action parameters are in **Advanced**:
 
-- **PostgreSQL schema** (`public` by default).
-- **Backup archive path**, **Bank export path**: keep them under `<Autark root>/backups/hindsight/` so an app removal does not delete them. The actions overwrite an existing file, so change the name for each backup.
-- **Memory bank ID** for export, **Restore archive path**, **Bank import path**, **Worker to decommission**.
+- **Backup folder**: keep it under `<Autark root>/backups/hindsight/` so an app removal does not delete it. Each run writes a new timestamped zip; an empty value prompts for a folder.
+- **PostgreSQL schema** (`public` by default), **Bank export path**, **Memory bank ID** for export, **Restore archive path**, **Bank import path**, **Worker to decommission**.
 
 Back up before restore, repair or a migration. A restore replaces the schema wholesale; a config revert is not a rollback. This recipe does not offer cancel or rollback for these commands, and a killed process is reported as a failure, not as success.
 
