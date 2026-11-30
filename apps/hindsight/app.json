@@ -18,7 +18,7 @@
     }
   ],
   "description": "Local memory API with ONNX embeddings, FlashRank and embedded PostgreSQL. Requires a running OpenAI-compatible LLM.",
-  "version": "2026.11.31",
+  "version": "2026.11.32",
   "requirements": {
     "pg0": true
   },
@@ -40,7 +40,7 @@
       "kind": "path",
       "default": "{app}/pg0/installation",
       "help": "PostgreSQL binaries for the embedded database. Sharing Autark's copy is opt-in: use the migration buttons on the app settings page, which copy the folder while pg0 is stopped. The databases always stay in this app.",
-      "group": "Database"
+      "group": "General"
     },
     {
       "key": "database_url",
@@ -48,7 +48,7 @@
       "kind": "text",
       "default": "pg0://hindsight",
       "help": "Default: app-local embedded PostgreSQL. Do not put database credentials in this setting; Autark settings are not secret storage.",
-      "group": "Database"
+      "group": "General"
     },
     {
       "key": "llm_provider",
@@ -88,7 +88,7 @@
       "kind": "text",
       "default": "concise",
       "help": "concise stores short atomic facts; verbose keeps more of the original wording; custom uses the instructions below. This Hindsight version also accepts verbatim and chunks.",
-      "group": "Retain"
+      "group": "Memory"
     },
     {
       "key": "retain_custom_instructions",
@@ -96,7 +96,7 @@
       "kind": "text",
       "default": "",
       "help": "Only used when the extraction mode is custom. Describe what to keep from each document.",
-      "group": "Retain"
+      "group": "Memory"
     },
     {
       "key": "retain_wall_timeout",
@@ -104,7 +104,7 @@
       "kind": "number",
       "default": 7200,
       "help": "Total time allowed for one retain task, including queued LLM calls. 0 disables the limit.",
-      "group": "Retain"
+      "group": "Memory"
     },
     {
       "key": "consolidation_wall_timeout",
@@ -112,7 +112,7 @@
       "kind": "number",
       "default": 14400,
       "help": "Total time allowed for one consolidation task, including queued LLM calls. 0 disables the limit.",
-      "group": "Consolidation"
+      "group": "Memory"
     },
     {
       "key": "reflect_wall_timeout",
@@ -120,7 +120,7 @@
       "kind": "number",
       "default": 1800,
       "help": "Total time allowed for one reflect (or mental model refresh) task. Local reasoning models exceed the upstream 300 second default.",
-      "group": "Reflect"
+      "group": "Memory"
     },
     {
       "key": "reflect_llm_timeout",
@@ -128,7 +128,7 @@
       "kind": "number",
       "default": 300,
       "help": "Time allowed for a single LLM call inside reflect.",
-      "group": "Reflect"
+      "group": "Memory"
     },
     {
       "key": "reflect_max_context_tokens",
@@ -136,7 +136,7 @@
       "kind": "number",
       "default": 24000,
       "help": "Upper bound for the context accumulated across reflect iterations. Keep it below the served model's context window.",
-      "group": "Reflect"
+      "group": "Memory"
     },
     {
       "key": "embeddings_provider",
@@ -208,7 +208,7 @@
       "kind": "boolean",
       "default": true,
       "help": "Enables knowledge banks (static document search). They are used by reflect, not by memory recall.",
-      "group": "Knowledge Banks"
+      "group": "Embeddings"
     },
     {
       "key": "kb_embeddings_provider",
@@ -216,7 +216,7 @@
       "kind": "text",
       "default": "text",
       "help": "text reuses this app's ONNX memory embeddings and handles documents, markdown and plain text. local needs the multimodal torch stack, which this recipe does not install. openai, gemini, voyage and cohere need the key file and base URL below.",
-      "group": "Knowledge Banks"
+      "group": "Embeddings"
     },
     {
       "key": "kb_embeddings_model",
@@ -224,7 +224,7 @@
       "kind": "text",
       "default": "",
       "help": "Model ID for the selected provider. Required by openai; blank uses the provider default.",
-      "group": "Knowledge Banks"
+      "group": "Embeddings"
     },
     {
       "key": "kb_embeddings_base_url",
@@ -232,7 +232,7 @@
       "kind": "text",
       "default": "",
       "help": "OpenAI-compatible embeddings endpoint, for example http://127.0.0.1:8000/v1. Required by the openai provider; blank leaves the variable unset.",
-      "group": "Knowledge Banks"
+      "group": "Embeddings"
     },
     {
       "key": "kb_embeddings_api_key_file",
@@ -240,7 +240,7 @@
       "kind": "file",
       "default": "",
       "help": "Text file with the embeddings provider key. Read at launch; Autark settings are not secret storage.",
-      "group": "Knowledge Banks"
+      "group": "Embeddings"
     },
     {
       "key": "file_parser",
@@ -248,7 +248,7 @@
       "kind": "text",
       "default": "markitdown",
       "help": "markitdown converts PDF, Word, PowerPoint and Excel files. It is installed by this recipe.",
-      "group": "File Processing"
+      "group": "General"
     },
     {
       "key": "file_delete_after_retain",
@@ -256,7 +256,7 @@
       "kind": "boolean",
       "default": false,
       "help": "Off keeps the original document next to the extracted facts. Delete is permanent, so back up before enabling it.",
-      "group": "File Processing"
+      "group": "General"
     },
     {
       "key": "worker_enabled",
@@ -264,7 +264,7 @@
       "kind": "boolean",
       "default": true,
       "help": "Processes queued retain, consolidation and other background operations one at a time.",
-      "group": "Workers"
+      "group": "General"
     },
     {
       "key": "worker_max_slots",
@@ -272,7 +272,7 @@
       "kind": "number",
       "default": 2,
       "help": "Background operations processed at the same time. Keep it small while the LLM server handles one request at a time.",
-      "group": "Workers"
+      "group": "General"
     },
     {
       "key": "maintenance_schema",
