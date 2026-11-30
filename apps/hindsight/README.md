@@ -176,7 +176,7 @@ Recipe `2026.11.29` adds these settings.
 | Worker retries / retry backoff | Advanced: 10 / 60 s | Whole-operation retries |
 | Operation history retention | 0 days | `0` keeps payloads so a failed task can be retried |
 
-Recipe `2026.11.28` adds these settings and raises the existing LLM and retain timeouts. Recipe `2026.11.29` adds worker slots and the worker ID. Restart Hindsight after changing them.
+Recipe `2026.11.28` adds these settings and raises the existing LLM and retain timeouts. Recipe `2026.11.29` adds worker slots and the worker ID. Recipe `2026.11.31` restores these values as fixed environment defaults after `2026.11.30` moved them out of the form; an entry in the Advanced box still overrides them. Restart Hindsight after changing them.
 
 ## Maintenance actions
 
