@@ -55,7 +55,7 @@ By default, all recipe-managed runtime files stay under `<Autark root>/apps/hind
 
 An explicitly selected external key file is read only. A custom database URL or FlashRank cache folder changes where those files are stored. The recipe does not edit OpenCode configuration, global environment variables or existing Hindsight installations. It does not import data from `~/.pg0` or `~/.hindsight`.
 
-Stop Hindsight before backing up `pg0`. Keep a separate copy of the key file. Removing the app folder deletes its database and local secrets. Back up before updating; package pins do not freeze every transitive dependency.
+Stop Hindsight before backing up `pg0`. Keep a separate copy of the key file. Removing the app folder deletes its database and local secrets. Back up before updating; package pins do not freeze every transitive dependency. Autark also copies `settings.json` to `settings.json.bak-<timestamp>` before an update replaces it.
 
 Embeddings use `intfloat/multilingual-e5-small` with 384 dimensions. Changing the embedding model for existing data requires re-embedding; matching dimensions alone is not sufficient. See the next section.
 
@@ -152,7 +152,7 @@ Hindsight 1.3.0 can parse uploaded documents (PDF, Word, PowerPoint, Excel and t
 
 Deleting after retain is permanent: Hindsight cannot recover a removed original. Back up before enabling it, and back up external storage if you change the storage location. A clean database or a restored logical backup does not recreate documents whose parser output or storage objects were lost outside it.
 
-Recipe `2026.11.29` adds these settings.
+Recipe `2026.11.29` adds these settings; the parser allowlist stays in the Advanced environment textbox.
 
 ## Queue, retry and worker tuning
 
@@ -176,32 +176,32 @@ Recipe `2026.11.29` adds these settings.
 | Worker retries / retry backoff | Advanced: 10 / 60 s | Whole-operation retries |
 | Operation history retention | 0 days | `0` keeps payloads so a failed task can be retried |
 
-Recipe `2026.11.28` adds these settings and raises the existing LLM and retain timeouts. Recipe `2026.11.29` adds worker slots and the worker ID. Recipe `2026.11.31` restores these values as fixed environment defaults after `2026.11.30` moved them out of the form; an entry in the Advanced box still overrides them. Recipe `2026.11.32` folds the settings into six tabs: General, LLM, Memory, Embeddings, Maintenance and Advanced. Restart Hindsight after changing them.
+Recipe `2026.11.28` adds these settings and raises the existing LLM and retain timeouts. Recipe `2026.11.29` adds worker slots and the worker ID. Recipe `2026.11.31` restores these values as fixed environment defaults after `2026.11.30` moved them out of the form; an entry in the Advanced box still overrides them. Recipe `2026.11.32` folds the settings into tabs. Recipe `2026.11.33` removes the Memory tab (its fields move to Advanced), keeps only the backup folder in Maintenance, and writes a timestamped backup zip there; an empty folder setting prompts for one. Restart Hindsight after changing them.
 
 ## Maintenance actions
 
-The app has a **Maintenance** settings tab for the action parameters and an action button list. The actions call the `hindsight-admin.exe` that ships inside the app's virtual environment with the same environment and app-local pg0 setup as the API. Arguments are logged by Autark, so no key is passed on a command line; keys stay in their key files.
+The app has a **Maintenance** tab with a backup-folder setting and an action button list. The actions call the `hindsight-admin.exe` that ships inside the app's virtual environment with the same environment and app-local pg0 setup as the API. Arguments are logged by Autark, so no key is passed on a command line; keys stay in their key files.
 
 | Action | What it does |
 | --- | --- |
 | Check admin tool | Prints the installed admin command list. Use it to confirm the tool exists after an update. |
 | Worker status | Shows the processing tasks grouped by worker for one schema. |
-| Back up database | Writes a logical schema backup zip to **Backup archive path**. |
-| Export memory bank | Writes one bank (with operation history) to **Bank export path**. |
+| Back up database | Writes `hindsight-backup-YYYYMMDD-HHMMSS.zip` to **Backup folder**. |
+| Export memory bank | Prompts for bank ID and export path; defaults to `<Autark root>/backups/hindsight/bank-export.zip`. |
 | Check bank integrity (dry run) | Reports broken banks without changing anything. |
 | Repair memory banks | Repairs all banks; it changes data, so it asks first. |
 | Re-embed memory banks | Rebuilds vectors for every schema with the current embedding settings. |
 | Finish re-embedding | Releases the old vectors after a verified restart. |
-| Restore database | Replaces the data in the chosen schema from **Restore archive path**. This deletes the current data. |
+| Restore database | Replaces the data in the chosen schema from a prompted archive path. This deletes the current data. |
 | Import memory bank | Imports an archive into a bank that must not exist yet. |
 | Decommission worker | Releases the tasks of one broken worker ID. |
 | Run database migration | Runs the packaged schema migration. Use it only when an update asks for it. |
 
-The action parameters live under the same **Maintenance** tab:
+The **Maintenance** tab keeps only the **Backup folder**. **Advanced** contains one large environment textbox with suggestions for server options such as retain and reflect timeouts and extraction settings.
 
-- **PostgreSQL schema** (`public` by default).
-- **Backup archive path**, **Bank export path**: keep them under `<Autark root>/backups/hindsight/` so an app removal does not delete them. The actions overwrite an existing file, so change the name for each backup.
-- **Memory bank ID** for export, **Restore archive path**, **Bank import path**, **Worker to decommission**.
+- **Backup folder**: keep it under `<Autark root>/backups/hindsight/` so an app removal does not delete it. Each run writes a new timestamped zip; an empty value prompts for a folder.
+
+Maintenance actions ask for the schema, and for any bank ID, export, restore, import or worker value they need, in the interactive terminal. The schema defaults to `public`; bank export defaults to `<Autark root>/backups/hindsight/bank-export.zip`.
 
 Back up before restore, repair or a migration. A restore replaces the schema wholesale; a config revert is not a rollback. This recipe does not offer cancel or rollback for these commands, and a killed process is reported as a failure, not as success.
 
@@ -218,4 +218,4 @@ If the fill fails, run it again with the same settings; it resumes. Do not chang
 
 Knowledge banks are not re-embedded by this action. With the `text` provider they inherit the Memory Bank embedder, so change the model only after a supported re-index or re-ingest path is available for populated banks; otherwise keep the old model. Re-ingesting is not lossless: preserve originals and document IDs, and test a small known-answer document through the Control Plane or the API before a cutover.
 
-Recipe `2026.11.29` adds the maintenance actions and the start guard.
+Recipe `2026.11.34` includes the maintenance actions and the start guard.
