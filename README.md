@@ -35,6 +35,7 @@ Each app declares its source: `upstream` (GitHub `owner/repo`, latest release) b
 | [Hindsight Obsidian Sync](apps/hindsight-obsidian-sync/README.md) | 2026.11.1 | MIT | https://hindsight.vectorize.io |
 | [Hindsight Docs Sync](apps/hindsight-docs-sync/README.md) | 2026.11.0 | MIT | https://github.com/verzly/hindsight-docs-sync |
 | [MntWatch](apps/mntwatch/README.md) | 2026.11.1 | MIT | https://github.com/BoazCohenJ/MntWatch |
+| [Obsidian CouchDB](apps/obsidian-couchdb/README.md) | 2026.12.0 | Apache-2.0 | https://couchdb.apache.org/ |
 
 ## Adding an app
 

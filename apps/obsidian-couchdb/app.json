@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "id": "obsidian-couchdb",
+  "name": "Obsidian CouchDB",
+  "description": "Folder-local Apache CouchDB server for the Self-hosted LiveSync plugin in Obsidian.",
+  "version": "2026.12.0",
+  "homepage": "https://couchdb.apache.org/",
+  "license": "Apache-2.0",
+  "requirements": {
+    "disk_gb": 0.5,
+    "webview2": false,
+    "pg0": false
+  },
+  "faq": [
+    {
+      "question": "Start stops with a password error",
+      "answer": "Set the Admin password in the app settings before starting. The app rewrites the CouchDB configuration from the app settings on every start, so Stop the app, change a setting and start it again."
+    },
+    {
+      "question": "How do I connect Obsidian",
+      "answer": "Install Self-hosted LiveSync in Obsidian and open its setup wizard. Choose CouchDB, server URI http://127.0.0.1:5984 (or your configured port), the Admin user and Admin password from this app, and a database name such as obsidiannotes. End-to-end encryption is configured in the plugin with its own passphrase."
+    },
+    {
+      "question": "My phone cannot reach the server",
+      "answer": "The default Bind address 127.0.0.1 only accepts connections from this PC. For a phone use a private network such as Tailscale or an HTTPS reverse proxy, set Bind address to an address that network reaches, and add the Obsidian origin to Allowed CORS origins if needed. CouchDB itself serves plain HTTP, so do not expose it to the internet."
+    },
+    {
+      "question": "Where are the CouchDB files",
+      "answer": "Everything lives inside this app's folder: the extracted server in server/, its databases in server/data/ and its configuration in server/etc/. Removing the app folder deletes the server copy of the notes, so keep a vault backup."
+    },
+    {
+      "question": "Can the app stay off while I edit notes",
+      "answer": "Yes. Obsidian saves changes locally while CouchDB is off, and LiveSync sends the missing changes when the app runs again. Editing the same note on two devices while both are offline can create a sync conflict."
+    }
+  ],
+  "settings": [
+    {
+      "key": "port",
+      "label": "Port",
+      "kind": "port",
+      "default": 5984,
+      "help": "Local HTTP port CouchDB listens on."
+    },
+    {
+      "key": "bind_address",
+      "label": "Bind address",
+      "kind": "text",
+      "default": "127.0.0.1",
+      "help": "127.0.0.1 accepts connections from this PC only. Use an address reachable from your private network or reverse proxy for phones."
+    },
+    {
+      "key": "admin_user",
+      "label": "Admin user",
+      "kind": "text",
+      "default": "obsidian",
+      "help": "CouchDB administrator name. Use the same name in the LiveSync setup wizard."
+    },
+    {
+      "key": "admin_password",
+      "label": "Admin password",
+      "kind": "text",
+      "default": "",
+      "help": "Required. Stored in this app's settings.json file. Changing it requires a Stop and Start because the configuration is written on start."
+    },
+    {
+      "key": "cors_origins",
+      "label": "Allowed CORS origins",
+      "kind": "text",
+      "default": "app://obsidian.md,capacitor://localhost,http://localhost",
+      "help": "Comma-separated origins allowed by CouchDB. The default covers the Obsidian desktop and mobile apps.",
+      "docs": "https://github.com/vrtmrz/obsidian-livesync/blob/main/docs/setup_own_server.md"
+    }
+  ],
+  "setup": {
+    "tools": {},
+    "installed_check": "{app}/server/bin/couchdb.cmd",
+    "version_check": [
+      "powershell",
+      "-NoProfile",
+      "-Command",
+      "(Get-Content -Raw '{app}/server/releases/start_erl.data').Trim().Split(' ')[1]"
+    ],
+    "steps": [
+      {
+        "name": "Extract Apache CouchDB 3.3.0 into the app folder",
+        "run": [
+          "powershell",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-Command",
+          "$ErrorActionPreference = 'Stop'\n$server = Join-Path '{app}' 'server'\n$bin = Join-Path $server 'bin'\nif (Test-Path -LiteralPath (Join-Path $bin 'couchdb.cmd')) { Write-Host 'CouchDB is already extracted.'; exit 0 }\n$curl = Join-Path $env:SystemRoot 'System32\\curl.exe'\nif (-not (Test-Path -LiteralPath $curl)) { throw 'curl.exe is missing from Windows.' }\n$cache = Join-Path '{app}' 'cache'\n$msi = Join-Path $cache 'apache-couchdb-3.3.0.msi'\nNew-Item -ItemType Directory -Force -Path $cache | Out-Null\nWrite-Host 'Downloading Apache CouchDB 3.3.0...'\n& $curl -fsSL --retry 3 -o $msi 'https://downloads.apache.org/couchdb/binary/win/3.3.0/apache-couchdb-3.3.0.msi'\nif ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue; throw \"CouchDB MSI download failed with exit code $LASTEXITCODE\" }\n$sha = [System.Security.Cryptography.SHA256]::Create()\n$stream = [IO.File]::OpenRead($msi)\ntry { $hash = -join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('X2') }) } finally { $stream.Dispose(); $sha.Dispose() }\nif ($hash -ne 'DD7239C68CB4244D609E58F91EBBEFBFAFD91234F7AB11D823B7B9D60A2BF943') { Remove-Item -LiteralPath $msi -Force; throw \"CouchDB MSI checksum mismatch: $hash\" }\n$extract = Join-Path $cache 'extract'\nif (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }\n$proc = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/a \"' + $msi + '\" /qn TARGETDIR=\"' + $extract + '\"') -Wait -PassThru\nif ($proc.ExitCode -ne 0) { throw \"CouchDB MSI extraction failed with exit code $($proc.ExitCode)\" }\n$source = Join-Path (Join-Path $extract 'Program Files') 'Apache CouchDB'\nif (-not (Test-Path -LiteralPath (Join-Path (Join-Path $source 'bin') 'couchdb.cmd'))) { throw 'The extracted CouchDB files are missing.' }\nif (Test-Path -LiteralPath $server) { Remove-Item -LiteralPath $server -Recurse -Force }\nMove-Item -LiteralPath $source -Destination $server\n$system = Join-Path $extract 'System64'\nif (Test-Path -LiteralPath $system) { Get-ChildItem -LiteralPath $system -Filter '*.dll' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $bin -Force } }\n$etc = Join-Path $server 'etc'\n$vmArgs = Get-Content -Raw -LiteralPath (Join-Path $etc 'vm.args.dist')\n$vmArgs = $vmArgs -replace '-name couchdb@localhost', '-name obsidian-couchdb@localhost'\n$cookie = 'autark-' + [guid]::NewGuid().ToString('N')\n$vmArgs = $vmArgs.TrimEnd() + \"`n-setcookie $cookie`n\"\n[IO.File]::WriteAllText((Join-Path $etc 'vm.args'), $vmArgs, (New-Object Text.UTF8Encoding($false)))\nRemove-Item -LiteralPath $extract -Recurse -Force\nRemove-Item -LiteralPath $msi -Force\nWrite-Host 'Apache CouchDB 3.3.0 is ready in the app folder.'"
+        ]
+      }
+    ]
+  },
+  "launch": {
+    "run": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-Command",
+      "$ErrorActionPreference = 'Stop'\n$server = Join-Path '{app}' 'server'\n$cmd = Join-Path (Join-Path $server 'bin') 'couchdb.cmd'\nif (-not (Test-Path -LiteralPath $cmd)) { throw 'CouchDB is not installed. Run the app setup first.' }\n$user = $env:AUTARK_COUCHDB_USER\n$password = $env:AUTARK_COUCHDB_PASSWORD\n$port = $env:AUTARK_COUCHDB_PORT\n$bind = $env:AUTARK_COUCHDB_BIND\n$origins = $env:AUTARK_COUCHDB_CORS_ORIGINS\nif ($user -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$') { throw 'Admin user must start with a letter or digit and use only letters, digits, dot, underscore or hyphen.' }\nif (-not $password) { throw 'Set the Admin password in the app settings before starting.' }\nif ($password -match '[\\r\\n]') { throw 'Admin password must not contain line breaks.' }\nif ($bind -notmatch '^[0-9A-Za-z.:-]+$') { throw 'Bind address is not valid.' }\nif ($origins -match '[\\r\\n]') { throw 'Allowed CORS origins must not contain line breaks.' }\n$ini = @\"\n[couchdb]\nsingle_node = true\ndatabase_dir = ./data\nview_index_dir = ./data\nmax_document_size = 50000000\n\n[chttpd]\nport = $port\nbind_address = $bind\nrequire_valid_user = true\nenable_cors = true\nmax_http_request_size = 4294967296\n\n[chttpd_auth]\nrequire_valid_user = true\nauthentication_redirect = /_utils/session.html\n\n[httpd]\nWWW-Authenticate = Basic realm=\"couchdb\"\nenable_cors = true\n\n[cors]\norigins = $origins\ncredentials = true\nheaders = accept, authorization, content-type, origin, referer\nmethods = GET, PUT, POST, HEAD, DELETE\nmax_age = 3600\n\n[admins]\n$user = $password\n\"@\n[IO.File]::WriteAllText((Join-Path (Join-Path $server 'etc') 'local.ini'), $ini, (New-Object Text.UTF8Encoding($false)))\nWrite-Host \"Starting CouchDB on http://127.0.0.1:$port\"\n$ErrorActionPreference = 'Continue'\n& $cmd\nexit $LASTEXITCODE"
+    ],
+    "url": "http://127.0.0.1:{settings.port}/_utils/"
+  },
+  "env": {
+    "ERL_EPMD_ADDRESS": "127.0.0.1",
+    "AUTARK_COUCHDB_USER": "{settings.admin_user}",
+    "AUTARK_COUCHDB_PASSWORD": "{settings.admin_password}",
+    "AUTARK_COUCHDB_PORT": "{settings.port}",
+    "AUTARK_COUCHDB_BIND": "{settings.bind_address}",
+    "AUTARK_COUCHDB_CORS_ORIGINS": "{settings.cors_origins}"
+  }
+}
