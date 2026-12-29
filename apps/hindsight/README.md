@@ -20,20 +20,20 @@ Use Hindsight's app settings in Autark, then restart Hindsight to apply changes.
 
 Use **Test** beside LLM base URL to check endpoint reachability and **Check** beside model ID to confirm the model is listed.
 
-The settings are grouped into tabs: General, Database, LLM, Retain, Consolidation, Reflect, Embeddings, Knowledge Banks, File Processing, Workers, Maintenance and Advanced. The tabs hold the settings that are normally edited; the provider-specific and rarely used Hindsight variables live in the **Advanced** tab as plain `HINDSIGHT_API_NAME=value` lines. Defaults remain OpenAI-compatible LLM, one concurrent request, ONNX `intfloat/multilingual-e5-small` with 384 dimensions, FlashRank and `pg0://hindsight`.
+The settings are grouped into tabs: General, Database, LLM, Retain, Consolidation, Reflect, Embeddings, Knowledge Banks, File Processing, Workers, Maintenance and Advanced. The tabs hold the settings that are normally edited; the provider-specific and rarely used Hindsight variables live in the **Advanced** tab as plain `NAME=value` lines. Defaults remain OpenAI-compatible LLM, one concurrent request, ONNX `intfloat/multilingual-e5-small` with 384 dimensions, FlashRank and `pg0://hindsight`.
 
 A blank optional field is removed from the environment at launch, so Hindsight applies its own default. This matters for numeric limits that distinguish unset from `0`: an optional number is therefore edited as text and only accepts digits when set. Blank prefixes are also unset, not empty strings.
 
 ## Advanced environment
 
-The **Advanced** tab has one text box for the settings that are not in the form. Write one `HINDSIGHT_API_NAME=value` per line:
+The **Advanced** tab has one text box for the settings that are not in the form. Write one `NAME=value` per line:
 
 ```
 HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE=16
 HINDSIGHT_API_EMBEDDINGS_ONNX_QUERY_PREFIX="query: "
 ```
 
-`#` starts a comment line; blank lines are ignored. Matching single or double quotes around a value are removed, so spaces and an empty value can be written exactly. Every line must start with `HINDSIGHT_API_`; other names are rejected at start with the offending line number, because the recipe owns the database, cache and pg0 paths. Lines are applied after the form fields, so they win over a value set in a tab. An empty value is removed like a blank field.
+`#` starts a comment line; blank lines are ignored. Matching single or double quotes around a value are removed, so spaces and an empty value can be written exactly. As of recipe `2026.11.35`, names can start with an ASCII letter or underscore and continue with ASCII letters, digits or underscores. No prefix is required. These lines override form values and also apply to maintenance actions, so check any path overrides carefully.
 
 The **Configuration reference** link under the box opens the Hindsight variable list. Anything listed there that the recipe does not show in a tab can be added this way. Do not put credentials in the box: the value is stored in `settings.json` in plain text, so keep keys in the key-file settings.
 
