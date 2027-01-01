@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "updated": "2026-12-31T12:21:34Z",
+  "updated": "2027-01-01T12:51:09Z",
   "apps": {
     "hindsight": "v1.4.1",
     "hindsight-docs-sync": "v2026.11.0",
     "mira": "v0.11.1",
     "mntwatch": "v1.0.5",
-    "unsloth-studio": "2026.12.18"
+    "unsloth-studio": "2026.12.19"
   }
 }
